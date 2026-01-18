@@ -1,0 +1,51 @@
+services:
+  flinkjob:
+    build:
+      context: flink
+    depends_on:
+      - questdb
+    ports:
+      - "8081:8081"
+    environment:
+      - FLINK_JOB_CLASS=com.github.helkaroui.flinkdemo.BinanceJob
+    
+  questdb:
+    build:
+      context: questdb
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/status"]
+      interval: 5s
+      retries: 12
+    ports:
+      - "9000:9000"   # QuestDB UI
+      - "8812:8812"   # PostgreSQL
+      - "9009:9009"   # ILP
+  questdb-init:
+    image: curlimages/curl:latest
+    depends_on:
+      - questdb
+    command: >
+      sh -c "
+        # Wait for QuestDB to be ready
+        until curl -s http://questdb:9000/status; do
+          echo 'Waiting for QuestDB...'; sleep 1;
+        done;
+        # Create trades table if it doesn't exist
+        curl -s -G 'http://questdb:9000/exec' --data-urlencode 'query=CREATE TABLE IF NOT EXISTS binance_trades (symbol SYMBOL, price DOUBLE, quantity DOUBLE, trade_time TIMESTAMP) TIMESTAMP(trade_time) PARTITION BY DAY;'
+
+        curl -s -G 'http://questdb:9000/exec' --data-urlencode 'query=CREATE VIEW trades_ohlc_1m AS SELECT time_bucket('1m', trade_time) AS bucket, first(price) AS open, max(price) AS high, min(price) AS low, last(price) AS close, sum(quantity) AS volume FROM trades GROUP BY bucket;'
+      "
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    depends_on:
+      - questdb
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_INSTALL_PLUGINS=questdb-questdb-datasource
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning

@@ -1,0 +1,8 @@
+FROM questdb/questdb:latest
+
+ENV QDB_HTTP_ENABLED=true
+ENV QDB_ILP_TCP_ENABLED=true
+ENV QDB_ILP_HTTP_ENABLED=false
+
+# Expose ports
+EXPOSE 9000 9009 8812
